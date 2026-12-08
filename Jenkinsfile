@@ -52,5 +52,30 @@ pipeline {
                 }
             }
         }
+
+stage('Test Email Notification') {
+    steps {
+        withCredentials([
+            string(credentialsId: 'smtp-host', variable: 'SMTP_HOST'),
+            string(credentialsId: 'smtp-port', variable: 'SMTP_PORT'),
+            string(credentialsId: 'smtp-user', variable: 'SMTP_USER'),
+            string(credentialsId: 'smtp-app-password', variable: 'SMTP_APP_PASSWORD'),
+            string(credentialsId: 'mail-from', variable: 'MAIL_FROM'),
+            string(credentialsId: 'mail-to', variable: 'MAIL_TO')
+        ]) {
+            sh '''
+                set +x
+                export SMTP_HOST SMTP_PORT SMTP_USER
+                export SMTP_APP_PASSWORD MAIL_FROM MAIL_TO
+
+                python3 send_mail.py \
+                  "Jenkins Email Test" \
+                  "Email notification test from Jenkins was successful."
+            '''
+        }
+    }
+}
+
+
     }
 }
