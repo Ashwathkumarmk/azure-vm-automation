@@ -39,6 +39,15 @@ pipeline {
 
                             az account set \
                               --subscription "$AZURE_SUBSCRIPTION_ID"
+				az group show \
+  --name rg-vm-automation \
+  --query "{name:name,location:location}" \
+  --output table
+
+az vm list \
+  --resource-group rg-vm-automation \
+  --show-details \
+  --output table
 
                             echo "Azure authentication successful"
 
