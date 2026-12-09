@@ -3,7 +3,6 @@
 
 set -Eeuo pipefail
 
-# Load configuration and email credentials
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 source "$SCRIPT_DIR/config.env"
@@ -19,29 +18,19 @@ echo "===================================="
 # Verify Azure login
 az account show >/dev/null
 
-# Create Resource Group only if it does not exist
-echo "Checking Resource Group..."
-
+# Check Resource Group
 if ! az group exists --name "$RESOURCE_GROUP" --output tsv | grep -q true; then
-    echo "Creating Resource Group..."
-
     az group create \
       --name "$RESOURCE_GROUP" \
       --location "$LOCATION" \
       --output none
-else
-    echo "Resource Group already exists."
 fi
 
 # Check VNet
-echo "Checking Virtual Network..."
-
 if ! az network vnet show \
   --resource-group "$RESOURCE_GROUP" \
   --name "$VNET_NAME" \
   --output none 2>/dev/null; then
-
-    echo "Creating VNet and subnet..."
 
     az network vnet create \
       --resource-group "$RESOURCE_GROUP" \
@@ -51,32 +40,22 @@ if ! az network vnet show \
       --subnet-name "$SUBNET_NAME" \
       --subnet-prefixes "$SUBNET_ADDRESS" \
       --output none
-else
-    echo "VNet already exists. Reusing existing VNet."
 fi
 
 # Check NSG
-echo "Checking Network Security Group..."
-
 if ! az network nsg show \
   --resource-group "$RESOURCE_GROUP" \
   --name "$NSG_NAME" \
   --output none 2>/dev/null; then
-
-    echo "Creating NSG..."
 
     az network nsg create \
       --resource-group "$RESOURCE_GROUP" \
       --name "$NSG_NAME" \
       --location "$LOCATION" \
       --output none
-else
-    echo "NSG already exists. Reusing existing NSG."
 fi
 
 # Associate NSG with subnet
-echo "Associating NSG with subnet..."
-
 az network vnet subnet update \
   --resource-group "$RESOURCE_GROUP" \
   --vnet-name "$VNET_NAME" \
@@ -84,18 +63,24 @@ az network vnet subnet update \
   --network-security-group "$NSG_NAME" \
   --output none
 
-# Check whether VM already exists
+# Verify SSH rule exists
+az network nsg rule show \
+  --resource-group "$RESOURCE_GROUP" \
+  --nsg-name "$NSG_NAME" \
+  --name Allow-SSH-MyIP \
+  --output none
+
+# Prevent duplicate VM creation
 if az vm show \
   --resource-group "$RESOURCE_GROUP" \
   --name "$VM_NAME" \
   --output none 2>/dev/null; then
 
-    echo "VM $VM_NAME already exists."
-    echo "Stopping script to avoid duplicate VM creation."
+    echo "VM already exists. Stopping."
     exit 1
 fi
 
-# Create VM
+# Create Ubuntu VM with public IP
 echo "Creating Ubuntu VM..."
 
 az vm create \
@@ -109,23 +94,28 @@ az vm create \
   --generate-ssh-keys \
   --vnet-name "$VNET_NAME" \
   --subnet "$SUBNET_NAME" \
-  --public-ip-address "" \
+  --public-ip-sku Standard \
   --os-disk-size-gb "$OS_DISK_SIZE" \
   --storage-sku StandardSSD_LRS \
   --output none
 
 echo "VM creation successful."
 
-# Send VM creation email
-echo "Sending VM creation notification..."
+# Display public IP
+PUBLIC_IP=$(az vm show \
+  --resource-group "$RESOURCE_GROUP" \
+  --name "$VM_NAME" \
+  --show-details \
+  --query publicIps \
+  --output tsv)
 
+echo "VM Public IP: $PUBLIC_IP"
+
+# Send creation email
 python3 "$SCRIPT_DIR/send_mail.py" \
   "Azure VM Created" \
-  "VM $VM_NAME was successfully created in $LOCATION. The VM is running and awaiting manual testing and Jenkins approval for deallocation." \
+  "VM $VM_NAME was created in $LOCATION. Public IP: $PUBLIC_IP. It is awaiting manual testing and Jenkins approval for deallocation." \
   || echo "WARNING: Creation email failed."
 
-echo "===================================="
-echo " Azure VM Creation Completed"
-echo " VM is awaiting manual deallocation"
-echo "===================================="
+echo "Azure VM Creation Completed."
 
