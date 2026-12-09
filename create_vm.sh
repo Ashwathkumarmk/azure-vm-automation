@@ -1,13 +1,13 @@
 
-
 #!/bin/bash
 
 set -Eeuo pipefail
 
 # Load configuration and email credentials
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 source "$SCRIPT_DIR/config.env"
-#source "$SCRIPT_DIR/.env"
+
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
     source "$SCRIPT_DIR/.env"
 fi
@@ -19,40 +19,81 @@ echo "===================================="
 # Verify Azure login
 az account show >/dev/null
 
-# Create Resource Group
-echo "Creating Resource Group..."
-az group create \
-  --name "$RESOURCE_GROUP" \
-  --location "$LOCATION" \
-  --output none
+# Create Resource Group only if it does not exist
+echo "Checking Resource Group..."
 
-# Create VNet and subnet
-echo "Creating VNet and subnet..."
-az network vnet create \
+if ! az group exists --name "$RESOURCE_GROUP" --output tsv | grep -q true; then
+    echo "Creating Resource Group..."
+
+    az group create \
+      --name "$RESOURCE_GROUP" \
+      --location "$LOCATION" \
+      --output none
+else
+    echo "Resource Group already exists."
+fi
+
+# Check VNet
+echo "Checking Virtual Network..."
+
+if ! az network vnet show \
   --resource-group "$RESOURCE_GROUP" \
   --name "$VNET_NAME" \
-  --location "$LOCATION" \
-  --address-prefixes "$VNET_ADDRESS" \
-  --subnet-prefixes "$SUBNET_ADDRESS" \
-  --subnet-prefixes 10.10.1.0/24 \
-  --output none
+  --output none 2>/dev/null; then
 
-# Create NSG
-echo "Creating NSG..."
-az network nsg create \
+    echo "Creating VNet and subnet..."
+
+    az network vnet create \
+      --resource-group "$RESOURCE_GROUP" \
+      --name "$VNET_NAME" \
+      --location "$LOCATION" \
+      --address-prefixes "$VNET_ADDRESS" \
+      --subnet-name "$SUBNET_NAME" \
+      --subnet-prefixes "$SUBNET_ADDRESS" \
+      --output none
+else
+    echo "VNet already exists. Reusing existing VNet."
+fi
+
+# Check NSG
+echo "Checking Network Security Group..."
+
+if ! az network nsg show \
   --resource-group "$RESOURCE_GROUP" \
   --name "$NSG_NAME" \
-  --location "$LOCATION" \
-  --output none
+  --output none 2>/dev/null; then
+
+    echo "Creating NSG..."
+
+    az network nsg create \
+      --resource-group "$RESOURCE_GROUP" \
+      --name "$NSG_NAME" \
+      --location "$LOCATION" \
+      --output none
+else
+    echo "NSG already exists. Reusing existing NSG."
+fi
 
 # Associate NSG with subnet
 echo "Associating NSG with subnet..."
+
 az network vnet subnet update \
   --resource-group "$RESOURCE_GROUP" \
   --vnet-name "$VNET_NAME" \
   --name "$SUBNET_NAME" \
   --network-security-group "$NSG_NAME" \
   --output none
+
+# Check whether VM already exists
+if az vm show \
+  --resource-group "$RESOURCE_GROUP" \
+  --name "$VM_NAME" \
+  --output none 2>/dev/null; then
+
+    echo "VM $VM_NAME already exists."
+    echo "Stopping script to avoid duplicate VM creation."
+    exit 1
+fi
 
 # Create VM
 echo "Creating Ubuntu VM..."
@@ -75,59 +116,16 @@ az vm create \
 
 echo "VM creation successful."
 
-# Wait 30 seconds
-echo "Waiting 30 seconds..."
-sleep 30
-
 # Send VM creation email
 echo "Sending VM creation notification..."
 
 python3 "$SCRIPT_DIR/send_mail.py" \
   "Azure VM Created" \
-  "VM $VM_NAME was successfully created in $LOCATION." \
-  || echo "WARNING: Creation email failed. Continuing to deallocate VM."
-
-# Deallocate VM
-echo "Deallocating Azure VM..."
-
-if az vm deallocate \
-  --resource-group "$RESOURCE_GROUP" \
-  --name "$VM_NAME" \
-  --output none; then
-
-    echo "Checking VM power state..."
-
-    POWER_STATE=$(az vm get-instance-view \
-      --resource-group "$RESOURCE_GROUP" \
-      --name "$VM_NAME" \
-      --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" \
-      --output tsv)
-
-    echo "VM state: $POWER_STATE"
-
-    if [[ "$POWER_STATE" == "VM deallocated" ]]; then
-        python3 "$SCRIPT_DIR/send_mail.py" \
-          "Azure VM Deallocated" \
-          "VM $VM_NAME was successfully deallocated. Compute billing has stopped." \
-          || echo "WARNING: Deallocation email failed."
-    else
-        echo "ERROR: VM deallocation could not be verified."
-        python3 "$SCRIPT_DIR/send_mail.py" \
-          "Azure VM Deallocation Verification Failed" \
-          "VM $VM_NAME did not report the expected deallocated state. Current state: $POWER_STATE." \
-          || echo "WARNING: Failure notification email also failed."
-        exit 1
-    fi
-else
-    echo "ERROR: Azure VM deallocation failed."
-    python3 "$SCRIPT_DIR/send_mail.py" \
-      "Azure VM Deallocation Failed" \
-      "VM $VM_NAME could not be deallocated. Please check Azure immediately." \
-      || echo "WARNING: Failure notification email also failed."
-    exit 1
-fi
+  "VM $VM_NAME was successfully created in $LOCATION. The VM is running and awaiting manual testing and Jenkins approval for deallocation." \
+  || echo "WARNING: Creation email failed."
 
 echo "===================================="
-echo " Azure VM Automation Completed"
+echo " Azure VM Creation Completed"
+echo " VM is awaiting manual deallocation"
 echo "===================================="
 
