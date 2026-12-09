@@ -32,8 +32,8 @@ az network vnet create \
   --resource-group "$RESOURCE_GROUP" \
   --name "$VNET_NAME" \
   --location "$LOCATION" \
-  --address-prefixes 10.10.0.0/16 \
-  --subnet-name "$SUBNET_NAME" \
+  --address-prefixes "$VNET_ADDRESS" \
+  --subnet-prefixes "$SUBNET_ADDRESS" \
   --subnet-prefixes 10.10.1.0/24 \
   --output none
 
