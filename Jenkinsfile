@@ -6,6 +6,13 @@ pipeline {
         timestamps()
     }
 
+parameters {
+    choice(
+        name: 'ACTION',
+        choices: ['DEALLOCATE_ONLY', 'CREATE_AND_DEALLOCATE'],
+        description: 'Select the Azure VM operation'
+    )
+}
     stages {
 
         stage('Verify Jenkins') {
@@ -51,6 +58,9 @@ pipeline {
         }
 
         stage('Create Azure VM') {
+	   when {
+        expression { params.ACTION == 'CREATE_AND_DEALLOCATE' }
+    }
             steps {
                 withCredentials([
                     azureServicePrincipal(
@@ -90,13 +100,16 @@ pipeline {
         }
 
         stage('Manual Approval') {
-            steps {
-                input(
-                    message: 'VM is running. Have you completed your testing? Approve to deallocate the VM.',
-                    ok: 'Approve Deallocation'
-                )
-            }
-        }
+    when {
+        expression { params.ACTION == 'CREATE_AND_DEALLOCATE' }
+    }
+    steps {
+        input(
+            message: 'VM is running. Have you completed your testing? Approve to deallocate the VM.',
+            ok: 'Approve Deallocation'
+        )
+    }
+}
 
         stage('Deallocate Azure VM') {
             steps {
@@ -143,7 +156,7 @@ pipeline {
 
                         echo "VM Power State: $POWER_STATE"
 
-                        if [[ "$POWER_STATE" != "VM deallocated" ]]; then
+                         if [ "$POWER_STATE" != "VM deallocated" ]; then
                             echo "ERROR: VM deallocation not verified."
                             exit 1
                         fi
