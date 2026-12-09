@@ -126,7 +126,7 @@ pipeline {
                         az account set \
                           --subscription "$AZURE_SUBSCRIPTION_ID"
 
-                        source config.env
+                        . ./config.env
 
                         echo "Deallocating Azure VM..."
 
