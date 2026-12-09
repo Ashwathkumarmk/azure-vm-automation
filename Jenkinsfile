@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -30,6 +31,7 @@ pipeline {
                     ]) {
                         sh '''
                             set +x
+
                             az login \
                               --service-principal \
                               --username "$AZURE_CLIENT_ID" \
@@ -39,20 +41,21 @@ pipeline {
 
                             az account set \
                               --subscription "$AZURE_SUBSCRIPTION_ID"
-				az group show \
-  --name rg-vm-automation \
-  --query "{name:name,location:location}" \
-  --output table
-
-az vm list \
-  --resource-group rg-vm-automation \
-  --show-details \
-  --output table
 
                             echo "Azure authentication successful"
 
                             az account show \
                               --query "{name:name,id:id}" \
+                              --output table
+
+                            az group show \
+                              --name rg-vm-automation \
+                              --query "{name:name,location:location}" \
+                              --output table
+
+                            az vm list \
+                              --resource-group rg-vm-automation \
+                              --show-details \
                               --output table
 
                             az logout
@@ -62,29 +65,29 @@ az vm list \
             }
         }
 
-stage('Test Email Notification') {
-    steps {
-        withCredentials([
-            string(credentialsId: 'smtp-host', variable: 'SMTP_HOST'),
-            string(credentialsId: 'smtp-port', variable: 'SMTP_PORT'),
-            string(credentialsId: 'smtp-user', variable: 'SMTP_USER'),
-            string(credentialsId: 'smtp-app-password', variable: 'SMTP_APP_PASSWORD'),
-            string(credentialsId: 'mail-from', variable: 'MAIL_FROM'),
-            string(credentialsId: 'mail-to', variable: 'MAIL_TO')
-        ]) {
-            sh '''
-                set +x
-                export SMTP_HOST SMTP_PORT SMTP_USER
-                export SMTP_APP_PASSWORD MAIL_FROM MAIL_TO
+        stage('Test Email Notification') {
+            steps {
+                withCredentials([
+                    string(credentialsId: 'smtp-host', variable: 'SMTP_HOST'),
+                    string(credentialsId: 'smtp-port', variable: 'SMTP_PORT'),
+                    string(credentialsId: 'smtp-user', variable: 'SMTP_USER'),
+                    string(credentialsId: 'smtp-app-password', variable: 'SMTP_APP_PASSWORD'),
+                    string(credentialsId: 'mail-from', variable: 'MAIL_FROM'),
+                    string(credentialsId: 'mail-to', variable: 'MAIL_TO')
+                ]) {
+                    sh '''
+                        set +x
 
-                python3 send_mail.py \
-                  "Jenkins Email Test" \
-                  "Email notification test from Jenkins was successful."
-            '''
+                        export SMTP_HOST SMTP_PORT SMTP_USER
+                        export SMTP_APP_PASSWORD MAIL_FROM MAIL_TO
+
+                        python3 send_mail.py \
+                          "Jenkins Email Test" \
+                          "Email notification test from Jenkins was successful."
+                    '''
+                }
+            }
         }
     }
 }
 
-
-    }
-}
